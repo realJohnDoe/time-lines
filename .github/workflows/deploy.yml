@@ -1,0 +1,43 @@
+name: Build and deploy
+
+# The deploy to gh-pages and the per-PR previews live in the shared workflow;
+# this file only checks and builds the site. See the dispatcher skill in
+# joes-workshop (Configuring, Pages).
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled, closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Adding a label other than `preview` must not rebuild; a closed PR or a
+    # removed label needs no build.
+    if: >-
+      github.event.action != 'closed' && github.event.action != 'unlabeled' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'preview')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      # Vite's base is "./", so the same build runs under pr-preview/pr-<N>/.
+      - run: pnpm run build
+      - uses: actions/upload-artifact@v7
+        with: { name: site, path: dist, include-hidden-files: true }
+
+  pages:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    uses: realJohnDoe/joes-workshop/.github/workflows/pages.yml@main
+    with: { artifact: site }
+    permissions: { contents: write, pull-requests: write }
