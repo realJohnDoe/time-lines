@@ -66,7 +66,7 @@ topics:
       - fuzzy-start
       - fuzzy-end
 
-# Optional: connect topics by name. Hover or tap a bar to see its chain.
+# Optional: connect topics by name. Hover or tap a bar to see its direct links.
 links:
   - [University Studies, First Job]
   - [University Studies, Relationship with Person A]

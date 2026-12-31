@@ -22,25 +22,28 @@ for (const button of sortButtons)
     render();
   };
 
-// Hovering or focusing a linked bar shows its whole chain and dims the rest.
+// Hovering or focusing a linked bar shows its direct links and dims the bars
+// they don't reach. Links of links stay hidden.
 const timeline = document.getElementById("timeline");
-function showChain(element) {
-  const chain = element?.closest?.("[data-bar]")?.dataset.chain;
+function showLinks(element) {
+  const hovered = element?.closest?.("[data-bar]")?.dataset;
+  const id = hovered?.linked ? hovered.bar : undefined;
+  const shown = new Set(id === undefined ? [] : [id, ...hovered.linked.split(" ")]);
   for (const bar of timeline.querySelectorAll("[data-bar]"))
-    bar.classList.toggle("opacity-25", chain !== undefined && bar.dataset.chain !== chain);
+    bar.classList.toggle("opacity-25", id !== undefined && !shown.has(bar.dataset.bar));
   for (const link of timeline.querySelectorAll("[data-link]"))
-    link.classList.toggle("hidden", link.dataset.chain !== chain);
+    link.classList.toggle("hidden", !link.dataset.link.split(" ").includes(id));
   for (const leaf of timeline.querySelectorAll("[data-leaf]"))
-    leaf.classList.toggle("hidden", chain !== undefined);
+    leaf.classList.toggle("hidden", id !== undefined);
 }
 const focusedBar = () =>
   timeline.contains(document.activeElement) ? document.activeElement : null;
 timeline.addEventListener("pointerover", (e) =>
-  showChain(e.target.closest("[data-bar]") ?? focusedBar())
+  showLinks(e.target.closest("[data-bar]") ?? focusedBar())
 );
-timeline.addEventListener("pointerleave", () => showChain(focusedBar()));
-timeline.addEventListener("focusin", (e) => showChain(e.target));
-timeline.addEventListener("focusout", (e) => showChain(e.relatedTarget));
+timeline.addEventListener("pointerleave", () => showLinks(focusedBar()));
+timeline.addEventListener("focusin", (e) => showLinks(e.target));
+timeline.addEventListener("focusout", (e) => showLinks(e.relatedTarget));
 
 // Bar fill and label colour by tag.
 const palette = {
@@ -120,13 +123,8 @@ function renderTimeline(
     })
   );
 
-  const { groups, neighbours } = linkedGroups(topics, links);
-  const chainOf = new Map();
-  groups.forEach((group, i) => {
-    if (group.length > 1) group.forEach((t) => chainOf.set(t, i));
-  });
-  const chainAttr = (topic) =>
-    chainOf.has(topic) ? `data-chain="${chainOf.get(topic)}"` : "";
+  const { neighbours } = linkedGroups(topics, links);
+  const ids = new Map(topics.map((t, i) => [t, i]));
 
   const bar = (topic) => {
     const { x, bottom, width } = boxes.get(topic);
@@ -153,7 +151,7 @@ function renderTimeline(
         ? `<svg data-leaf class="absolute top-1 right-1.5" width="9" height="9" viewBox="-4 -4 9 9" aria-hidden="true"><path d="M-4 3Q-3-4 4-3Q3 4-4 3Z" fill="${ink}" opacity="0.75"/></svg>`
         : "";
     return `
-<div data-bar ${chainAttr(topic)} class="absolute flex items-center rounded-lg text-sm font-semibold transition-opacity motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black z-10"
+<div data-bar="${ids.get(topic)}" data-linked="${neighbours.get(topic).map((t) => ids.get(t)).join(" ")}" class="absolute flex items-center rounded-lg text-sm font-semibold transition-opacity motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black z-10"
     tabindex="0" role="group" aria-label="${escapeHtml(tooltip)}"
     style="left:${x}px; bottom:${bottom}px; width:${width}px; height:${height}px; color:${ink};"
     title="${escapeHtml(tooltip)}">
@@ -179,7 +177,7 @@ function renderTimeline(
       })
       .join("");
     return `
-    <g data-link ${chainAttr(a)} class="hidden">
+    <g data-link="${ids.get(a)} ${ids.get(b)}" class="hidden">
       <mask id="link-mask-${i}" maskUnits="userSpaceOnUse" x="0" y="0" width="${timelineWidth}" height="${totalHeight}">
         <rect width="${timelineWidth}" height="${totalHeight}" fill="#fff"/>${others}
       </mask>
