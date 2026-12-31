@@ -129,8 +129,26 @@ test("assignLevels keeps linked topics together and fills gaps with the rest", (
   ];
   const ts = make();
   const [, a, b, c] = ts;
-  assert.deepEqual(levels(assignLevels(ts, [[a, b], [a, c]])), { a: 0, b: 1, c: 0, loner: 2 });
+  assert.deepEqual(levels(assignLevels(ts, [[a, b], [a, c]])), { a: 1, b: 2, c: 1, loner: 0 });
   assert.deepEqual(levels(assignLevels(make())), { loner: 0, a: 1, b: 2, c: 1 });
+});
+
+test("assignLevels grows a linked group above and below its first topic", () => {
+  const ts = [topic("a", 2000, 2010), topic("b", 2001, 2009), topic("c", 2002, 2008)];
+  const [a, b, c] = ts;
+  assert.deepEqual(levels(assignLevels(ts, [[a, b], [a, c]])), { a: 1, b: 2, c: 0 });
+});
+
+test("assignLevels puts the largest group between the others", () => {
+  const ts = [
+    topic("a", 2000, 2010), topic("b", 2010, 2012), topic("c", 2012, 2014),
+    topic("d", 2000, 2002), topic("e", 2002, 2004),
+    topic("f", 2004, 2006), topic("g", 2006, 2008),
+  ];
+  const [a, b, c, d, e, f, g] = ts;
+  assert.deepEqual(levels(assignLevels(ts, [[a, b], [b, c], [d, e], [f, g]])), {
+    a: 1, b: 1, c: 1, d: 2, e: 2, f: 0, g: 0,
+  });
 });
 
 test("linkPath draws one cubic curve for every bar arrangement", () => {
