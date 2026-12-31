@@ -5,7 +5,7 @@
     <title>YAML Timeline</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
   </head>
-  <body class="bg-gray-50 w-screen h-screen flex flex-col">
+  <body class="bg-[#f8f6f0] w-screen h-screen flex flex-col">
     <div class="flex flex-col-reverse md:flex-row w-full h-full">
       <!-- Sidebar: fixed bottom bar on mobile, left sidebar on md+ screens -->
       <div
@@ -35,6 +35,28 @@
           class="h-full w-full overflow-x-auto overflow-y-hidden"
         >
           <div id="timeline" class="relative h-full w-max min-w-full"></div>
+        </div>
+        <div
+          id="sort-controls"
+          role="group"
+          aria-label="Sort rows by"
+          class="absolute z-20 top-11 right-0 flex rounded-sm bg-white shadow-xs text-sm [&[hidden]]:hidden"
+          hidden
+        >
+          <button
+            data-sort="connections"
+            aria-pressed="true"
+            class="h-10 px-3 rounded-l-sm text-gray-700 aria-pressed:bg-gray-500 aria-pressed:text-white"
+          >
+            Connections
+          </button>
+          <button
+            data-sort="gravity"
+            aria-pressed="false"
+            class="h-10 px-3 rounded-r-sm text-gray-700 aria-pressed:bg-gray-500 aria-pressed:text-white"
+          >
+            Gravity
+          </button>
         </div>
         <div
           id="zoom-controls"

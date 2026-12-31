@@ -1,6 +1,7 @@
 import { load } from "js-yaml";
 import "./style.css";
-import { validateTopics, padSpan, formatDate, assignLevels, isToday } from "./timeline.js";
+import { validateTopics, parseLinks, linkedGroups, padSpan, formatDate, assignLevels, isToday } from "./timeline.js";
+import { barPath, linkPath } from "./shapes.js";
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c]);
@@ -9,6 +10,45 @@ function escapeHtml(value) {
 let zoomLevel = 1;
 const minZoom = 1;
 const maxZoom = 10;
+// How rows are chosen: "connections" or "gravity". Only matters with links.
+let sortMode = "connections";
+
+const sortButtons = document.querySelectorAll("#sort-controls button");
+for (const button of sortButtons)
+  button.onclick = () => {
+    sortMode = button.dataset.sort;
+    for (const b of sortButtons)
+      b.setAttribute("aria-pressed", String(b === button));
+    render();
+  };
+
+// Hovering or focusing a linked bar shows its whole chain and dims the rest.
+const timeline = document.getElementById("timeline");
+function showChain(element) {
+  const chain = element?.closest?.("[data-bar]")?.dataset.chain;
+  for (const bar of timeline.querySelectorAll("[data-bar]"))
+    bar.classList.toggle("opacity-25", chain !== undefined && bar.dataset.chain !== chain);
+  for (const link of timeline.querySelectorAll("[data-link]"))
+    link.classList.toggle("hidden", link.dataset.chain !== chain);
+  for (const leaf of timeline.querySelectorAll("[data-leaf]"))
+    leaf.classList.toggle("hidden", chain !== undefined);
+}
+const focusedBar = () =>
+  timeline.contains(document.activeElement) ? document.activeElement : null;
+timeline.addEventListener("pointerover", (e) =>
+  showChain(e.target.closest("[data-bar]") ?? focusedBar())
+);
+timeline.addEventListener("pointerleave", () => showChain(focusedBar()));
+timeline.addEventListener("focusin", (e) => showChain(e.target));
+timeline.addEventListener("focusout", (e) => showChain(e.relatedTarget));
+
+// Bar fill and label colour by tag.
+const palette = {
+  "Who?": ["#dfb060", "#33260b"],
+  "Where?": ["#52704f", "#ffffff"],
+  "What?": ["#4a6785", "#ffffff"],
+};
+const untagged = ["#6e6b62", "#ffffff"];
 
 function handleZoom(delta) {
   const oldZoom = zoomLevel;
@@ -21,6 +61,7 @@ document.getElementById("zoom-out").onclick = () => handleZoom(-1);
 
 function renderTimeline(
   topics,
+  links,
   minDate,
   maxDate,
   barHeight,
@@ -57,16 +98,97 @@ function renderTimeline(
     );
   }
 
-  // Start/end edge of a bar: a solid 2px line in the bar's colour, or a fade when fuzzy.
-  const edgeClass = { left: "left-0", right: "right-0" };
-  const cap = (edge, fuzzy, color) =>
-    fuzzy
-      ? `<span class="absolute ${edgeClass[edge]} -top-[5%] h-[110%] w-2.5 rounded-[2px] ${
-          edge === "left"
-            ? "bg-[linear-gradient(to_right,rgba(255,255,255,0.8),transparent)]"
-            : "bg-[linear-gradient(to_left,rgba(255,255,255,0.8),transparent)]"
-        }"></span>`
-      : `<span class="absolute ${edgeClass[edge]} -top-[5%] h-[110%] w-0.5 rounded-[2px] ${color}"></span>`;
+  // Screen box of each bar, measured from the top of a `totalHeight` canvas
+  // that sits on the bottom edge.
+  const height = barHeight - 8;
+  const boxes = new Map(
+    topics.map((topic) => {
+      const x = dateToX(topic.startDate);
+      // Bars stack upwards from the bottom
+      const bottom = 32 + topic.level * (barHeight + barGap);
+      return [
+        topic,
+        {
+          x,
+          y: totalHeight - bottom - height,
+          bottom,
+          width: Math.max(dateToX(topic.endDate) - x, 4),
+          height,
+          level: topic.level,
+        },
+      ];
+    })
+  );
+
+  const { groups, neighbours } = linkedGroups(topics, links);
+  const chainOf = new Map();
+  groups.forEach((group, i) => {
+    if (group.length > 1) group.forEach((t) => chainOf.set(t, i));
+  });
+  const chainAttr = (topic) =>
+    chainOf.has(topic) ? `data-chain="${chainOf.get(topic)}"` : "";
+
+  const bar = (topic) => {
+    const { x, bottom, width } = boxes.get(topic);
+    const [fill, ink] =
+      palette[Object.keys(palette).find((tag) => topic.tags?.includes(tag))] ??
+      untagged;
+    // Fuzzy edges fade out; so does the end of anything still running.
+    const fade = Math.min(30, width / 3);
+    const fuzzyStart = topic.tags?.includes("fuzzy-start");
+    const fuzzyEnd = topic.tags?.includes("fuzzy-end") || isToday(topic.endDate);
+    const mask =
+      fuzzyStart || fuzzyEnd
+        ? `mask-image:linear-gradient(to right, ${fuzzyStart ? "rgb(0 0 0/0.12)" : "#000"}, #000 ${fade}px, #000 calc(100% - ${fade}px), ${fuzzyEnd ? "rgb(0 0 0/0.12)" : "#000"});`
+        : "";
+    const linkedTo = neighbours.get(topic).map((t) => t.name);
+    const tooltip = [
+      topic.name,
+      `(${formatDate(topic.startDate)} → ${formatDate(topic.endDate)})`,
+      ...(topic.tags || []),
+      ...(linkedTo.length ? [`linked to ${linkedTo.join(", ")}`] : []),
+    ].join(" | ");
+    const leaf =
+      linkedTo.length && width >= 34
+        ? `<svg data-leaf class="absolute top-1 right-1.5" width="9" height="9" viewBox="-4 -4 9 9" aria-hidden="true"><path d="M-4 3Q-3-4 4-3Q3 4-4 3Z" fill="${ink}" opacity="0.75"/></svg>`
+        : "";
+    return `
+<div data-bar ${chainAttr(topic)} class="absolute flex items-center rounded-lg text-sm font-semibold transition-opacity motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black z-10"
+    tabindex="0" role="group" aria-label="${escapeHtml(tooltip)}"
+    style="left:${x}px; bottom:${bottom}px; width:${width}px; height:${height}px; color:${ink};"
+    title="${escapeHtml(tooltip)}">
+    <svg class="absolute inset-0 overflow-visible" width="${width}" height="${height}" aria-hidden="true" style="${mask}"><path d="${barPath(width, height, String(topic.name))}" fill="${fill}"/></svg>
+    ${leaf}
+    ${
+      width >= 24
+        ? `<span class="relative w-full text-center overflow-hidden whitespace-nowrap text-ellipsis">${escapeHtml(topic.name)}</span>`
+        : ""
+    }
+</div>
+`;
+  };
+
+  // A link is faded wherever it crosses a bar that is not one of its two ends.
+  const link = ([a, b], i) => {
+    const d = linkPath(boxes.get(a), boxes.get(b));
+    const others = topics
+      .filter((t) => t !== a && t !== b)
+      .map((t) => {
+        const box = boxes.get(t);
+        return `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="7" fill="#383838"/>`;
+      })
+      .join("");
+    return `
+    <g data-link ${chainAttr(a)} class="hidden">
+      <mask id="link-mask-${i}" maskUnits="userSpaceOnUse" x="0" y="0" width="${timelineWidth}" height="${totalHeight}">
+        <rect width="${timelineWidth}" height="${totalHeight}" fill="#fff"/>${others}
+      </mask>
+      <g mask="url(#link-mask-${i})" fill="none" stroke-linecap="round">
+        <path d="${d}" stroke="#f8f6f0" stroke-width="4" opacity="0.8"/>
+        <path d="${d}" stroke="#57534e" stroke-width="2"/>
+      </g>
+    </g>`;
+  };
 
   // One row of year labels, pinned to the top or bottom edge (`pos`).
   const yearRow = (pos) => `
@@ -74,7 +196,7 @@ function renderTimeline(
       ${years
         .map(
           (year) =>
-            `<span class="absolute ${pos} -translate-x-1/2 w-[50px] text-center whitespace-nowrap text-[12px] text-[#888] bg-white/80 z-[5]" style="left:${dateToX(new Date(year, 0, 1))}px;">${year}</span>`
+            `<span class="absolute ${pos} -translate-x-1/2 w-[50px] text-center whitespace-nowrap text-[12px] text-[#77715f] bg-[#f8f6f0]/80 z-[5]" style="left:${dateToX(new Date(year, 0, 1))}px;">${year}</span>`
         )
         .join("")}
     </div>`;
@@ -86,43 +208,16 @@ function renderTimeline(
       ${years
         .map(
           (year) =>
-            `<div class="absolute top-0 h-full w-px border-l border-gray-200" style="left:${dateToX(new Date(year, 0, 1))}px;"></div>`
+            `<div class="absolute top-0 h-full w-px border-l border-[#e9e5da]" style="left:${dateToX(new Date(year, 0, 1))}px;"></div>`
         )
         .join("")}
     </div>
     <!-- Bars, bottom-aligned -->
-    ${topics
-      .map((topic) => {
-        const x1 = dateToX(topic.startDate);
-        const x2 = dateToX(topic.endDate);
-        // Bars stack upwards from the bottom
-        const y = 32 + topic.level * (barHeight + barGap);
-        const color = topic.tags?.includes("Who?")
-          ? "bg-yellow-500"
-          : topic.tags?.includes("Where?")
-          ? "bg-green-700"
-          : topic.tags?.includes("What?")
-          ? "bg-blue-700"
-          : "bg-gray-400";
-        const tooltip = [
-          topic.name,
-          `(${formatDate(topic.startDate)} → ${formatDate(topic.endDate)})`,
-          ...(topic.tags || []),
-        ].join(" | ");
-        return `
-<div class="absolute flex items-center shadow-xs ${color} text-white text-sm py-2 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black z-10"
-    tabindex="0" role="group" aria-label="${escapeHtml(tooltip)}"
-    style="left:${x1}px; bottom:${y}px; width:${Math.max(x2 - x1, 4)}px; height:${barHeight - 8}px;"
-    title="${escapeHtml(tooltip)}">
-    ${cap("left", topic.tags?.includes("fuzzy-start"), color)}
-    ${cap("right", topic.tags?.includes("fuzzy-end") || isToday(topic.endDate), color)}
-    <span class="w-full text-center font-semibold overflow-hidden whitespace-nowrap text-ellipsis">
-      ${escapeHtml(topic.name)}
-    </span>
-</div>
-`;
-      })
-      .join("")}
+    ${topics.map(bar).join("")}
+    <!-- Links, shown on hover or focus -->
+    <svg class="absolute left-0 bottom-0 pointer-events-none z-10" width="${timelineWidth}" height="${totalHeight}" aria-hidden="true">
+      ${links.map(link).join("")}
+    </svg>
     <!-- Year Labels at Top -->
     ${yearRow("top-0")}
     <!-- Year Labels at Bottom -->
@@ -134,6 +229,8 @@ function renderTimeline(
 function render() {
   const problemList = document.getElementById("topic-problems");
   problemList.innerHTML = "";
+  const sortControls = document.getElementById("sort-controls");
+  sortControls.hidden = true;
   const yamlText = document.getElementById("yaml-input").value;
   let data;
   try {
@@ -151,7 +248,8 @@ function render() {
     return;
   }
   const { topics, problems } = validateTopics(data.topics);
-  problemList.innerHTML = problems
+  const { links, problems: linkProblems } = parseLinks(data.links, topics);
+  problemList.innerHTML = [...problems, ...linkProblems]
     .map((p) => `<li>${escapeHtml(p)}</li>`)
     .join("");
   if (!topics.length) {
@@ -165,7 +263,8 @@ function render() {
     minDate,
     new Date(Math.max(...topics.map((t) => t.endDate)))
   );
-  assignLevels(topics);
+  assignLevels(topics, sortMode === "connections" ? links : []);
+  sortControls.hidden = !links.length;
   const barHeight = 36;
   const barGap = 2;
   const xZoom = zoomLevel;
@@ -175,8 +274,9 @@ function render() {
     document.getElementById("timeline-wrapper").clientWidth ||
     window.innerWidth;
 
-  document.getElementById("timeline").innerHTML = renderTimeline(
+  timeline.innerHTML = renderTimeline(
     topics,
+    links,
     minDate,
     maxDate,
     barHeight,

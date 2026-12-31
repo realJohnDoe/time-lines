@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { load } from "js-yaml";
-import { parseDate, formatDate, assignLevels, isToday, validateTopics, padSpan } from "./timeline.js";
+import { parseDate, formatDate, assignLevels, isToday, validateTopics, padSpan, parseLinks } from "./timeline.js";
+import { linkPath } from "./shapes.js";
 
 const ymd = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()];
 
@@ -95,4 +96,50 @@ test("public/example.yml parses through js-yaml with no invalid topics", () => {
   const { topics, problems } = validateTopics(data.topics);
   assert.equal(topics.length, 9);
   assert.deepEqual(problems, []);
+  const parsed = parseLinks(data.links, topics);
+  assert.equal(parsed.links.length, data.links.length);
+  assert.deepEqual(parsed.problems, []);
+});
+
+test("parseLinks accepts a file without links", () => {
+  assert.deepEqual(parseLinks(undefined, []), { links: [], problems: [] });
+});
+
+test("parseLinks orders each pair by start and reports bad entries", () => {
+  const ts = [topic("a", 2000, 2001), topic("b", 2002, 2003), topic("twin", 2000, 2001), topic("twin", 2004, 2005)];
+  const { links, problems } = parseLinks(
+    [["b", "a"], ["a", "b"], ["a", "nope"], ["a", "twin"], ["a", "a"], ["a"]],
+    ts
+  );
+  assert.deepEqual(links.map((l) => l.map((t) => t.name)), [["a", "b"]]);
+  assert.equal(problems.length, 4);
+  assert.match(problems[0], /#3: no drawable topic named "nope"/);
+  assert.match(problems[1], /several topics are named "twin"/);
+  assert.match(problems[2], /itself/);
+  assert.match(problems[3], /#6: not a pair/);
+  assert.match(parseLinks("a, b", ts).problems[0], /not a list/);
+});
+
+test("assignLevels keeps linked topics together and fills gaps with the rest", () => {
+  const make = () => [
+    topic("loner", 2000, 2020),
+    topic("a", 2001, 2005),
+    topic("b", 2002, 2008),
+    topic("c", 2006, 2010),
+  ];
+  const ts = make();
+  const [, a, b, c] = ts;
+  assert.deepEqual(levels(assignLevels(ts, [[a, b], [a, c]])), { a: 0, b: 1, c: 0, loner: 2 });
+  assert.deepEqual(levels(assignLevels(make())), { loner: 0, a: 1, b: 2, c: 1 });
+});
+
+test("linkPath draws one cubic curve for every bar arrangement", () => {
+  const box = (x, level) => ({ x, y: 100 - level * 38, width: 50, height: 28, level });
+  for (const [a, b] of [
+    [box(0, 0), box(60, 0)],
+    [box(0, 0), box(60, 2)],
+    [box(0, 0), box(20, 1)],
+    [box(0, 2), box(20, 0)],
+  ])
+    assert.match(linkPath(a, b), /^M[-\d.,]+C[-\d.,]+ [-\d.,]+ [-\d.,]+$/);
 });
