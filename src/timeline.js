@@ -103,51 +103,86 @@ export function linkedGroups(topics, links) {
   return { groups, neighbours };
 }
 
+const overlaps = (a, b) => !(a.endDate <= b.startDate || a.startDate >= b.endDate);
+const fits = (rows, topic, lvl) => !rows.get(lvl)?.some((t) => overlaps(t, topic));
+const addTo = (rows, topic, lvl) => rows.set(lvl, [...(rows.get(lvl) ?? []), topic]);
+const extent = (rows) => [Math.min(...rows.keys()), Math.max(...rows.keys())];
+
+// Rows for one linked group, relative to its earliest topic in row 0. Each next
+// topic takes the free row closest to the topics it links to; ties go to the
+// row nearest the middle, then to the side that has grown less.
+function layoutGroup([first, ...todo], neighbours) {
+  const rows = new Map([[0, [first]]]);
+  const at = new Map([[first, 0]]);
+  while (todo.length) {
+    const i = todo.findIndex((t) => neighbours.get(t).some((n) => at.has(n)));
+    const [topic] = todo.splice(i, 1);
+    const near = neighbours.get(topic).filter((n) => at.has(n));
+    const distance = (lvl) => near.reduce((sum, n) => sum + Math.abs(lvl - at.get(n)), 0);
+    const [lo, hi] = extent(rows);
+    const side = hi <= -lo ? 1 : -1;
+    const [best] = Array.from({ length: hi - lo + 3 }, (_, k) => lo - 1 + k)
+      .filter((lvl) => fits(rows, topic, lvl))
+      .sort(
+        (a, b) =>
+          distance(a) - distance(b) || Math.abs(a) - Math.abs(b) || (b - a) * side
+      );
+    addTo(rows, topic, best);
+    at.set(topic, best);
+  }
+  return rows;
+}
+
 // Give every topic a row (`level`, 0 at the bottom). Without links each topic
-// drops to the lowest free row ("gravity"). With links, each linked group gets
-// its own band of rows, largest at the bottom, and a topic takes the free row
-// closest to the topics it links to. Unlinked topics then fill the gaps.
+// drops to the lowest free row ("gravity"). With links, the graph grows from the
+// middle: each linked group gets its own band of rows, the largest in the
+// centre and the others above and below it. Unlinked topics then fill the gaps,
+// nearest the centre first.
 export function assignLevels(topics, links = []) {
   topics.sort((a, b) => a.startDate - b.startDate);
-  const rows = [];
-  const placed = new Set();
-  const isFree = (topic, lvl) =>
-    !rows[lvl]?.some(
-      (t) => !(topic.endDate <= t.startDate || topic.startDate >= t.endDate)
-    );
-  const place = (topic, lvl) => {
-    (rows[lvl] ??= []).push(topic);
-    topic.level = lvl;
-    placed.add(topic);
-  };
-  const drop = (topic, from = 0) => {
-    let lvl = from;
-    while (!isFree(topic, lvl)) lvl++;
-    place(topic, lvl);
-  };
-
   const { groups, neighbours } = linkedGroups(topics, links);
   const linked = groups
     .filter((g) => g.length > 1)
     .sort((a, b) => b.length - a.length);
+
+  const rows = new Map();
+  const place = (topic, lvl) => {
+    addTo(rows, topic, lvl);
+    topic.level = lvl;
+  };
+  // The first row beyond the graph on whichever side has grown less.
+  const outside = () => {
+    if (!rows.size) return 0;
+    const [lo, hi] = extent(rows);
+    return hi <= -lo ? hi + 1 : lo - 1;
+  };
+
   for (const group of linked) {
-    const base = rows.length;
-    const [first, ...todo] = group;
-    drop(first, base);
-    while (todo.length) {
-      const i = todo.findIndex((t) => neighbours.get(t).some((n) => placed.has(n)));
-      const [topic] = todo.splice(i, 1);
-      const near = neighbours.get(topic).filter((n) => placed.has(n));
-      const distance = (lvl) =>
-        near.reduce((sum, n) => sum + Math.abs(lvl - n.level), 0);
-      let best = null;
-      for (let lvl = base; lvl <= rows.length; lvl++)
-        if (isFree(topic, lvl) && (best === null || distance(lvl) < distance(best)))
-          best = lvl;
-      place(topic, best);
-    }
+    const band = layoutGroup(group, neighbours);
+    const [low, high] = extent(band);
+    const edge = outside();
+    const shift = edge > 0 ? edge - low : edge < 0 ? edge - high : 0;
+    for (const [lvl, members] of band)
+      for (const topic of members) place(topic, lvl + shift);
   }
-  for (const topic of topics) if (!placed.has(topic)) drop(topic);
+
+  const grouped = new Set(linked.flat());
+  for (const topic of topics) {
+    if (grouped.has(topic)) continue;
+    if (!linked.length) {
+      let lvl = 0;
+      while (!fits(rows, topic, lvl)) lvl++;
+      place(topic, lvl);
+      continue;
+    }
+    const gaps = [...rows.keys()]
+      .filter((lvl) => fits(rows, topic, lvl))
+      .sort((a, b) => Math.abs(a) - Math.abs(b) || b - a);
+    place(topic, gaps.length ? gaps[0] : outside());
+  }
+
+  const lowest = Math.min(0, ...rows.keys());
+  for (const topic of topics) topic.level -= lowest;
 
   return topics.sort(
     (a, b) => b.level - a.level || a.startDate - b.startDate

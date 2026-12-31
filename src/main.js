@@ -70,7 +70,8 @@ function renderTimeline(
   barHeight,
   barGap,
   xZoom,
-  containerWidth
+  containerWidth,
+  centred
 ) {
   const maxLevel = Math.max(...topics.map((t) => t.level));
   const totalHeight = (maxLevel + 1) * (barHeight + barGap) + 48; // 48 for axis/labels padding
@@ -101,8 +102,7 @@ function renderTimeline(
     );
   }
 
-  // Screen box of each bar, measured from the top of a `totalHeight` canvas
-  // that sits on the bottom edge.
+  // Screen box of each bar, measured from the top of a `totalHeight` canvas.
   const height = barHeight - 8;
   const boxes = new Map(
     topics.map((topic) => {
@@ -210,12 +210,14 @@ function renderTimeline(
         )
         .join("")}
     </div>
-    <!-- Bars, bottom-aligned -->
+    <!-- Bars and links: centred vertically, or resting on the bottom edge -->
+    <div class="absolute left-0 w-full ${centred ? "inset-y-0 my-auto" : "bottom-0"}" style="height:${totalHeight}px;">
     ${topics.map(bar).join("")}
     <!-- Links, shown on hover or focus -->
     <svg class="absolute left-0 bottom-0 pointer-events-none z-10" width="${timelineWidth}" height="${totalHeight}" aria-hidden="true">
       ${links.map(link).join("")}
     </svg>
+    </div>
     <!-- Year Labels at Top -->
     ${yearRow("top-0")}
     <!-- Year Labels at Bottom -->
@@ -261,7 +263,8 @@ function render() {
     minDate,
     new Date(Math.max(...topics.map((t) => t.endDate)))
   );
-  assignLevels(topics, sortMode === "connections" ? links : []);
+  const byConnections = sortMode === "connections" && links.length > 0;
+  assignLevels(topics, byConnections ? links : []);
   sortControls.hidden = !links.length;
   const barHeight = 36;
   const barGap = 2;
@@ -280,7 +283,8 @@ function render() {
     barHeight,
     barGap,
     xZoom,
-    containerWidth
+    containerWidth,
+    byConnections
   );
 }
 
