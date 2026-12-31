@@ -65,3 +65,12 @@ topics:
       - Who?
       - fuzzy-start
       - fuzzy-end
+
+# Optional: connect topics by name. Hover or tap a bar to see its chain.
+links:
+  - [University Studies, First Job]
+  - [University Studies, Relationship with Person A]
+  - [First Job, 'Side Project "Chronos"']
+  - [First Job, Current Job]
+  - [Current Job, Mentorship with Person B]
+  - [Current Job, Conference Talk]
