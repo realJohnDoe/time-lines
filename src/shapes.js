@@ -39,8 +39,10 @@ export function linkPath(a, b) {
   const overlap = b.x < a.x + a.width - 0.5;
 
   if (overlap) {
-    // A near-vertical tie just after the later bar begins.
-    const x = b.x + Math.min(16, Math.min(a.width, b.width) / 2);
+    // A near-vertical tie just after the later bar begins, but no further than
+    // the middle of the stretch both bars cover.
+    const shared = Math.min(a.x + a.width, b.x + b.width) - b.x;
+    const x = b.x + Math.min(16, shared / 2);
     const up = b.level > a.level;
     const from = up ? a.y + 4 : a.y + a.height - 4;
     const to = up ? b.y + b.height - 4 : b.y + 4;
