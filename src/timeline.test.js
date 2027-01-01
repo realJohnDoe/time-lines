@@ -151,6 +151,28 @@ test("assignLevels puts the largest group between the others", () => {
   });
 });
 
+test("assignLevels shortens links the greedy placement leaves long", () => {
+  const make = () => [
+    topic("a", 2008, 2012), topic("b", 2007, 2009), topic("c", 2004, 2012),
+    topic("d", 2003, 2011), topic("e", 2000, 2007),
+  ];
+  const layout = () => {
+    const ts = make();
+    const [a, b, c, , e] = ts;
+    const links = [[a, c], [a, e], [b, c], [c, e]];
+    assignLevels(ts, links);
+    return { ts, links };
+  };
+  const { ts, links } = layout();
+  // Greedy placement alone totals 5 rows; 3 is the optimum.
+  assert.equal(links.reduce((sum, [a, b]) => sum + Math.abs(a.level - b.level), 0), 3);
+  for (const t of ts)
+    for (const u of ts)
+      if (t !== u && t.level === u.level)
+        assert.ok(t.endDate <= u.startDate || u.endDate <= t.startDate, `${t.name}, ${u.name}`);
+  assert.deepEqual(levels(layout().ts), levels(ts));
+});
+
 test("linkPath draws one cubic curve for every bar arrangement", () => {
   const box = (x, level) => ({ x, y: 100 - level * 38, width: 50, height: 28, level });
   for (const [a, b] of [
