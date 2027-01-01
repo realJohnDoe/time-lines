@@ -108,9 +108,83 @@ const fits = (rows, topic, lvl) => !rows.get(lvl)?.some((t) => overlaps(t, topic
 const addTo = (rows, topic, lvl) => rows.set(lvl, [...(rows.get(lvl) ?? []), topic]);
 const extent = (rows) => [Math.min(...rows.keys()), Math.max(...rows.keys())];
 
-// Rows for one linked group, relative to its earliest topic in row 0. Each next
-// topic takes the free row closest to the topics it links to; ties go to the
-// row nearest the middle, then to the side that has grown less.
+// Shorten a group's links by simulated annealing, starting from the rows in
+// `at`. A move sends one topic to another row, and whatever then collides swaps
+// back the other way, so no two bars ever overlap. Seeded, so the same topics
+// always give the same layout; the start is kept unless something is shorter.
+const STEPS_PER_TOPIC = 2000;
+const [HOT, COLD] = [3, 0.05];
+
+// Zooming and resizing lay out the same topics again, so results are remembered.
+const remembered = new Map();
+
+function shorten(at, neighbours) {
+  const topics = [...at.keys()];
+  const level = new Map(at);
+  const lo = Math.min(...level.values());
+  const height = Math.max(...level.values()) - lo + 1;
+  if (height < 2) return at;
+  const clashes = new Map(
+    topics.map((t) => [t, topics.filter((u) => u !== t && overlaps(t, u))])
+  );
+  const index = new Map(topics.map((t, i) => [t, i]));
+  const indices = (others) => others.map((u) => index.get(u));
+  const key = JSON.stringify(
+    topics.map((t) => [at.get(t), indices(neighbours.get(t)), indices(clashes.get(t))])
+  );
+  const known = remembered.get(key);
+  if (known) return new Map(topics.map((t, i) => [t, known[i]]));
+
+  let seed = 1;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const pick = (n) => Math.floor(random() * n);
+
+  let cost = 0;
+  for (const t of topics)
+    for (const n of neighbours.get(t)) cost += Math.abs(level.get(t) - level.get(n)) / 2;
+  let best = cost;
+  let shortest = at;
+
+  const steps = STEPS_PER_TOPIC * topics.length;
+  for (let step = 0; step < steps; step++) {
+    const topic = topics[pick(topics.length)];
+    const from = level.get(topic);
+    let to = lo + pick(height - 1);
+    if (to >= from) to++;
+    const other = (t) => (level.get(t) === from ? to : from);
+
+    // Everything that has to move along, alternating between the two rows.
+    const moved = new Set([topic]);
+    for (const t of moved)
+      for (const u of clashes.get(t)) if (level.get(u) === other(t)) moved.add(u);
+
+    let change = 0;
+    for (const t of moved)
+      for (const n of neighbours.get(t)) {
+        const before = Math.abs(level.get(t) - level.get(n));
+        if (!moved.has(n)) change += Math.abs(other(t) - level.get(n)) - before;
+        // Both ends moved, so this link is visited twice.
+        else change += (Math.abs(other(t) - other(n)) - before) / 2;
+      }
+
+    const temperature = HOT * (COLD / HOT) ** (step / steps);
+    if (change > 0 && random() >= Math.exp(-change / temperature)) continue;
+    for (const [t, row] of [...moved].map((t) => [t, other(t)])) level.set(t, row);
+    cost += change;
+    if (cost < best) {
+      best = cost;
+      shortest = new Map(level);
+    }
+  }
+  if (remembered.size >= 100) remembered.clear();
+  remembered.set(key, topics.map((t) => shortest.get(t)));
+  return shortest;
+}
+
+// Rows for one linked group, in any numbering without empty rows. It starts
+// greedily from the earliest topic in row 0: each next topic takes the free row
+// closest to the topics it links to; ties go to the row nearest the middle, then
+// to the side that has grown less. `shorten` then improves on that.
 function layoutGroup([first, ...todo], neighbours) {
   const rows = new Map([[0, [first]]]);
   const at = new Map([[first, 0]]);
@@ -130,7 +204,13 @@ function layoutGroup([first, ...todo], neighbours) {
     addTo(rows, topic, best);
     at.set(topic, best);
   }
-  return rows;
+
+  const shortest = shorten(at, neighbours);
+  // Moving topics can empty a row; close it up.
+  const used = [...new Set(shortest.values())].sort((a, b) => a - b);
+  const compact = new Map();
+  for (const [topic, lvl] of shortest) addTo(compact, topic, used.indexOf(lvl));
+  return compact;
 }
 
 // Give every topic a row (`level`, 0 at the bottom). Without links each topic
