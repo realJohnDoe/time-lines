@@ -142,6 +142,8 @@ function renderTimeline(
       fuzzyStart || fuzzyEnd
         ? `mask-image:linear-gradient(to right, ${fuzzyStart ? "rgb(0 0 0/0.12)" : "#000"}, #000 ${fade}px, #000 calc(100% - ${fade}px), ${fuzzyEnd ? "rgb(0 0 0/0.12)" : "#000"});`
         : "";
+    // In dark, a faded end turns dark behind dark ink, so keep the label off it.
+    const inset = (faded) => (faded && ink === palette["Who?"][1] ? fade * 0.75 : 0);
     const linkedTo = neighbours.get(topic).map((t) => t.name);
     const tooltip = [
       topic.name,
@@ -154,7 +156,7 @@ function renderTimeline(
         ? `<svg data-leaf class="absolute top-1 right-1.5" width="9" height="9" viewBox="-4 -4 9 9" aria-hidden="true"><path d="M-4 3Q-3-4 4-3Q3 4-4 3Z" fill="${ink}" opacity="0.75"/></svg>`
         : "";
     return `
-<div data-bar="${ids.get(topic)}" data-linked="${neighbours.get(topic).map((t) => ids.get(t)).join(" ")}" class="absolute flex items-center rounded-lg text-sm font-semibold transition-opacity motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black z-10"
+<div data-bar="${ids.get(topic)}" data-linked="${neighbours.get(topic).map((t) => ids.get(t)).join(" ")}" class="absolute flex items-center rounded-lg text-sm font-semibold transition-opacity motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink z-10"
     tabindex="0" role="group" aria-label="${escapeHtml(tooltip)}"
     style="left:${x}px; bottom:${bottom}px; width:${width}px; height:${height}px; color:${ink};"
     title="${escapeHtml(tooltip)}">
@@ -162,7 +164,7 @@ function renderTimeline(
     ${leaf}
     ${
       width >= 24
-        ? `<span class="relative w-full text-center overflow-hidden whitespace-nowrap text-ellipsis">${escapeHtml(topic.name)}</span>`
+        ? `<span class="relative w-full text-center overflow-hidden whitespace-nowrap text-ellipsis dark:pl-(--inset-start) dark:pr-(--inset-end)" style="--inset-start:${inset(fuzzyStart)}px; --inset-end:${inset(fuzzyEnd)}px;">${escapeHtml(topic.name)}</span>`
         : ""
     }
 </div>
@@ -185,8 +187,8 @@ function renderTimeline(
         <rect width="${timelineWidth}" height="${totalHeight}" fill="#fff"/>${others}
       </mask>
       <g mask="url(#link-mask-${i})" fill="none" stroke-linecap="round">
-        <path d="${d}" stroke="#f8f6f0" stroke-width="4" opacity="0.8"/>
-        <path d="${d}" stroke="#57534e" stroke-width="2"/>
+        <path d="${d}" class="stroke-paper" stroke-width="4" opacity="0.8"/>
+        <path d="${d}" class="stroke-link" stroke-width="2"/>
       </g>
     </g>`;
   };
@@ -194,11 +196,11 @@ function renderTimeline(
   // One row of year labels, stuck to the top or bottom edge (`pos`) of the
   // view while the rows scroll beneath it.
   const yearRow = (pos) => `
-    <div class="sticky ${pos} shrink-0 w-full h-8 bg-[#f8f6f0] pointer-events-none z-20">
+    <div class="sticky ${pos} shrink-0 w-full h-8 bg-paper pointer-events-none z-20">
       ${years
         .map(
           (year) =>
-            `<span class="absolute ${pos} -translate-x-1/2 w-[50px] text-center whitespace-nowrap text-[12px] text-[#77715f]" style="left:${dateToX(new Date(year, 0, 1))}px;">${year}</span>`
+            `<span class="absolute ${pos} -translate-x-1/2 w-[50px] text-center whitespace-nowrap text-[12px] text-axis" style="left:${dateToX(new Date(year, 0, 1))}px;">${year}</span>`
         )
         .join("")}
     </div>`;
@@ -210,7 +212,7 @@ function renderTimeline(
       ${years
         .map(
           (year) =>
-            `<div class="absolute top-0 h-full w-px border-l border-[#e9e5da]" style="left:${dateToX(new Date(year, 0, 1))}px;"></div>`
+            `<div class="absolute top-0 h-full w-px border-l border-grid" style="left:${dateToX(new Date(year, 0, 1))}px;"></div>`
         )
         .join("")}
     </div>
@@ -242,13 +244,13 @@ function render() {
   } catch (e) {
     document.getElementById(
       "timeline"
-    ).innerHTML = `<div class="text-red-600">YAML Parse Error: ${escapeHtml(e.message)}</div>`;
+    ).innerHTML = `<div class="text-error">YAML Parse Error: ${escapeHtml(e.message)}</div>`;
     return;
   }
   if (!data || !Array.isArray(data.topics)) {
     document.getElementById(
       "timeline"
-    ).innerHTML = `<div class="text-red-600">No topics found in YAML.</div>`;
+    ).innerHTML = `<div class="text-error">No topics found in YAML.</div>`;
     return;
   }
   const { topics, problems } = validateTopics(data.topics);
@@ -259,7 +261,7 @@ function render() {
   if (!topics.length) {
     document.getElementById(
       "timeline"
-    ).innerHTML = `<div class="text-red-600">No valid topics with start and end dates.</div>`;
+    ).innerHTML = `<div class="text-error">No valid topics with start and end dates.</div>`;
     return;
   }
   const minDate = new Date(Math.min(...topics.map((t) => t.startDate)));
