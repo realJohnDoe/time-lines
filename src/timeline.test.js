@@ -183,3 +183,19 @@ test("linkPath draws one cubic curve for every bar arrangement", () => {
   ])
     assert.match(linkPath(a, b), /^M[-\d.,]+C[-\d.,]+ [-\d.,]+ [-\d.,]+$/);
 });
+
+test("linkPath ties overlapping bars where both of them are", () => {
+  const box = (x, width, level) => ({ x, y: 100 - level * 38, width, height: 28, level });
+  for (const [a, b] of [
+    [box(0, 200, 0), box(197, 200, 1)], // ends just after the other starts
+    [box(0, 200, 1), box(197, 200, 0)],
+    [box(0, 200, 0), box(190, 200, 3)],
+    [box(0, 20, 0), box(15, 200, 1)],
+    [box(0, 200, 0), box(50, 6, 1)], // short bar inside a long one
+  ]) {
+    const [x0, , , , , , x3] = linkPath(a, b).match(/-?[\d.]+/g).map(Number);
+    for (const x of [x0, x3])
+      for (const bar of [a, b])
+        assert.ok(x >= bar.x && x <= bar.x + bar.width, `x=${x} misses ${JSON.stringify(bar)}`);
+  }
+});
