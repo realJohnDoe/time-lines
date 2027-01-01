@@ -1,8 +1,28 @@
 @import "tailwindcss";
 
+/* Light and dark follow the system. Each token is light-dark(light, dark). */
+@theme static {
+  --color-paper: light-dark(#f8f6f0, #1c1a16);
+  --color-panel: light-dark(var(--color-white), #27241f);
+  --color-ink: light-dark(var(--color-black), #ece7da);
+  --color-soft: light-dark(var(--color-gray-700), #d8d2c3);
+  --color-muted: light-dark(var(--color-gray-500), #a9a291);
+  --color-line: light-dark(var(--color-gray-200), #454036);
+  --color-grid: light-dark(#e9e5da, #322e27);
+  --color-axis: light-dark(#77715f, #a39c88);
+  --color-link: light-dark(#57534e, #d6d3d1);
+  --color-control: light-dark(var(--color-gray-500), #625b4d);
+  --color-control-hover: light-dark(var(--color-gray-700), #766e5e);
+  --color-error: light-dark(var(--color-red-600), var(--color-red-400));
+}
+
 @layer base {
+  :root {
+    color-scheme: light dark;
+  }
+
   :focus-visible {
-    outline: 2px solid black;
+    outline: 2px solid var(--color-ink);
     outline-offset: 2px;
   }
 }
