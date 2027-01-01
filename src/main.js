@@ -10,6 +10,9 @@ function escapeHtml(value) {
 let zoomLevel = 1;
 const minZoom = 1;
 const maxZoom = 10;
+// What the last render drew, to tell when the vertical scroll should reset.
+let drawn = "";
+let overflowed = false;
 // How rows are chosen: "connections" or "gravity". Only matters with links.
 let sortMode = "connections";
 
@@ -74,7 +77,7 @@ function renderTimeline(
   centred
 ) {
   const maxLevel = Math.max(...topics.map((t) => t.level));
-  const totalHeight = (maxLevel + 1) * (barHeight + barGap) + 48; // 48 for axis/labels padding
+  const totalHeight = (maxLevel + 1) * (barHeight + barGap) + 64; // room for the year rows at both ends
 
   // Responsive: inner timeline width is containerWidth * xZoom, min 800px
   const timelineWidth = Math.max(containerWidth * xZoom, 800);
@@ -108,7 +111,7 @@ function renderTimeline(
     topics.map((topic) => {
       const x = dateToX(topic.startDate);
       // Bars stack upwards from the bottom
-      const bottom = 32 + topic.level * (barHeight + barGap);
+      const bottom = 36 + topic.level * (barHeight + barGap);
       return [
         topic,
         {
@@ -188,19 +191,20 @@ function renderTimeline(
     </g>`;
   };
 
-  // One row of year labels, pinned to the top or bottom edge (`pos`).
+  // One row of year labels, stuck to the top or bottom edge (`pos`) of the
+  // view while the rows scroll beneath it.
   const yearRow = (pos) => `
-    <div class="absolute left-0 w-full ${pos} h-8 pointer-events-none">
+    <div class="sticky ${pos} shrink-0 w-full h-8 bg-[#f8f6f0] pointer-events-none z-20">
       ${years
         .map(
           (year) =>
-            `<span class="absolute ${pos} -translate-x-1/2 w-[50px] text-center whitespace-nowrap text-[12px] text-[#77715f] bg-[#f8f6f0]/80 z-[5]" style="left:${dateToX(new Date(year, 0, 1))}px;">${year}</span>`
+            `<span class="absolute ${pos} -translate-x-1/2 w-[50px] text-center whitespace-nowrap text-[12px] text-[#77715f]" style="left:${dateToX(new Date(year, 0, 1))}px;">${year}</span>`
         )
         .join("")}
     </div>`;
 
   return `
-  <div class="relative h-full" style="width:${timelineWidth}px; min-height:${totalHeight}px;">
+  <div class="relative h-full flex flex-col justify-between" style="width:${timelineWidth}px; min-height:${totalHeight}px;">
     <!-- Year Grid Lines -->
     <div class="absolute left-0 top-0 w-full h-full pointer-events-none z-0">
       ${years
@@ -275,6 +279,7 @@ function render() {
     document.getElementById("timeline-wrapper").clientWidth ||
     window.innerWidth;
 
+  const wrapper = document.getElementById("timeline-wrapper");
   timeline.innerHTML = renderTimeline(
     topics,
     links,
@@ -286,6 +291,20 @@ function render() {
     containerWidth,
     byConnections
   );
+
+  // When the rows don't all fit, open where the layout starts: the middle for
+  // connections, the bottom for gravity. Zooming and resizing keep the place.
+  const hidden = wrapper.scrollHeight - wrapper.clientHeight;
+  const key = `${sortMode}\n${yamlText}`;
+  if (key !== drawn || !overflowed)
+    wrapper.scrollTop = byConnections ? hidden / 2 : hidden;
+  drawn = key;
+  overflowed = hidden > 0;
+
+  // Keep the floating controls clear of the vertical scrollbar.
+  const scrollbar = `${wrapper.offsetWidth - wrapper.clientWidth}px`;
+  sortControls.style.right = scrollbar;
+  document.getElementById("zoom-controls").style.right = scrollbar;
 }
 
 document.getElementById("render-btn").onclick = render;
