@@ -9,13 +9,13 @@
     "preview": "vite preview",
     "test": "TZ=America/New_York node --test src/timeline.test.js src/document.test.js"
   },
-  "packageManager": "pnpm@12.21.0",
+  "dependencies": {
+    "yaml": "^2.9.1"
+  },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.6"
   },
-  "dependencies": {
-    "yaml": "^2.9.1"
-  }
+  "packageManager": "pnpm@12.21.0"
 }

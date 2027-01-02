@@ -1,11 +1,9 @@
 import { parse } from "yaml";
 import "./style.css";
 import { validateTopics, parseLinks, linkedGroups, padSpan, formatDate, assignLevels, isToday } from "./timeline.js";
+import { escapeHtml, palette, untagged } from "./theme.js";
+import { createEditor } from "./editor.js";
 import { barPath, linkPath } from "./shapes.js";
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c]);
-}
 
 let zoomLevel = 1;
 const minZoom = 1;
@@ -41,20 +39,38 @@ function showLinks(element) {
 }
 const focusedBar = () =>
   timeline.contains(document.activeElement) ? document.activeElement : null;
+const openBar = () => timeline.querySelector('[aria-pressed="true"]');
+const restingBar = () => focusedBar() ?? openBar();
 timeline.addEventListener("pointerover", (e) =>
-  showLinks(e.target.closest("[data-bar]") ?? focusedBar())
+  showLinks(e.target.closest("[data-bar]") ?? restingBar())
 );
-timeline.addEventListener("pointerleave", () => showLinks(focusedBar()));
+timeline.addEventListener("pointerleave", () => showLinks(restingBar()));
 timeline.addEventListener("focusin", (e) => showLinks(e.target));
-timeline.addEventListener("focusout", (e) => showLinks(e.relatedTarget));
+timeline.addEventListener("focusout", (e) =>
+  showLinks(timeline.contains(e.relatedTarget) ? e.relatedTarget : openBar())
+);
 
-// Bar fill and label colour by tag.
-const palette = {
-  "Who?": ["#dfb060", "#33260b"],
-  "Where?": ["#52704f", "#ffffff"],
-  "What?": ["#4a6785", "#ffffff"],
-};
-const untagged = ["#6e6b62", "#ffffff"];
+// Clicking a bar, or pressing Enter or Space on it, opens it in the panel.
+timeline.addEventListener("click", (e) => {
+  const bar = e.target.closest("[data-topic]");
+  if (bar) editor.open(Number(bar.dataset.topic));
+});
+timeline.addEventListener("keydown", (e) => {
+  const bar = e.target.closest("[data-topic]");
+  if (!bar || (e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault();
+  editor.open(Number(bar.dataset.topic), { focus: true });
+});
+
+// Outline the bar open in the panel, and show its links while no other bar is
+// hovered or focused.
+function markOpen({ reveal = false } = {}) {
+  for (const bar of timeline.querySelectorAll("[data-topic]"))
+    bar.setAttribute("aria-pressed", String(Number(bar.dataset.topic) === editor.opened()));
+  const bar = openBar();
+  if (bar && reveal) bar.scrollIntoView({ block: "nearest", inline: "nearest" });
+  showLinks(restingBar());
+}
 
 function handleZoom(delta) {
   const oldZoom = zoomLevel;
@@ -156,8 +172,8 @@ function renderTimeline(
         ? `<svg data-leaf class="absolute top-1 right-1.5" width="9" height="9" viewBox="-4 -4 9 9" aria-hidden="true"><path d="M-4 3Q-3-4 4-3Q3 4-4 3Z" fill="${ink}" opacity="0.75"/></svg>`
         : "";
     return `
-<div data-bar="${ids.get(topic)}" data-linked="${neighbours.get(topic).map((t) => ids.get(t)).join(" ")}" class="absolute flex items-center rounded-lg text-sm font-semibold transition-opacity motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink z-10"
-    tabindex="0" role="group" aria-label="${escapeHtml(tooltip)}"
+<div data-bar="${ids.get(topic)}" data-topic="${topic.index}" data-linked="${neighbours.get(topic).map((t) => ids.get(t)).join(" ")}" class="bar ${width < 28 ? "bar-short" : "z-10"} absolute flex items-center rounded-lg cursor-pointer text-sm font-semibold transition-opacity motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+    tabindex="0" role="button" aria-pressed="false" aria-label="${escapeHtml(tooltip)}"
     style="left:${x}px; bottom:${bottom}px; width:${width}px; height:${height}px; color:${ink};"
     title="${escapeHtml(tooltip)}">
     <svg class="absolute inset-0 overflow-visible" width="${width}" height="${height}" aria-hidden="true" style="${mask}"><path d="${barPath(width, height, String(topic.name))}" fill="${fill}"/></svg>
@@ -232,7 +248,7 @@ function renderTimeline(
 `;
 }
 
-function render() {
+function render({ keepPlace = false } = {}) {
   const problemList = document.getElementById("topic-problems");
   problemList.innerHTML = "";
   const sortControls = document.getElementById("sort-controls");
@@ -261,7 +277,7 @@ function render() {
   if (!topics.length) {
     document.getElementById(
       "timeline"
-    ).innerHTML = `<div class="text-error">No valid topics with start and end dates.</div>`;
+    ).innerHTML = `<div class="text-error">No topics to draw.</div>`;
     return;
   }
   const minDate = new Date(Math.min(...topics.map((t) => t.startDate)));
@@ -282,6 +298,7 @@ function render() {
     window.innerWidth;
 
   const wrapper = document.getElementById("timeline-wrapper");
+  const focused = focusedBar()?.dataset.topic;
   timeline.innerHTML = renderTimeline(
     topics,
     links,
@@ -294,11 +311,16 @@ function render() {
     byConnections
   );
 
+  if (focused !== undefined)
+    timeline.querySelector(`[data-topic="${focused}"]`)?.focus({ preventScroll: true });
+  markOpen();
+
   // When the rows don't all fit, open where the layout starts: the middle for
-  // connections, the bottom for gravity. Zooming and resizing keep the place.
+  // connections, the bottom for gravity. Zooming, resizing and edits in the panel
+  // keep the place.
   const hidden = wrapper.scrollHeight - wrapper.clientHeight;
   const key = `${sortMode}\n${yamlText}`;
-  if (key !== drawn || !overflowed)
+  if ((key !== drawn && !keepPlace) || !overflowed)
     wrapper.scrollTop = byConnections ? hidden / 2 : hidden;
   drawn = key;
   overflowed = hidden > 0;
@@ -309,7 +331,12 @@ function render() {
   document.getElementById("zoom-controls").style.right = scrollbar;
 }
 
-document.getElementById("render-btn").onclick = render;
+const editor = createEditor({ render, markOpen });
+
+document.getElementById("render-btn").onclick = () => {
+  render();
+  editor.refresh();
+};
 
 window.addEventListener("resize", render);
 
@@ -325,6 +352,7 @@ fetch(`${import.meta.env.BASE_URL}example.yml`)
     document.getElementById("yaml-input").value = yamlText;
     // Initial render
     render();
+    editor.loaded();
   })
   .catch((e) => {
     console.error("Error fetching example.yml:", e);
@@ -332,4 +360,5 @@ fetch(`${import.meta.env.BASE_URL}example.yml`)
       "Could not load example.yml. Please paste your YAML here...";
     // Initial render, to show the empty state or error
     render();
+    editor.loaded();
   });
