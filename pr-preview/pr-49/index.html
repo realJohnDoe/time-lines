@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>YAML Timeline</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Draw a timeline of your life or any story from a few lines of YAML, in your browser." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="YAML Timeline" />
+    <meta property="og:description" content="Draw a timeline of your life or any story from a few lines of YAML, in your browser." />
+    <meta property="og:image" content="https://realjohndoe.github.io/time-lines/preview.png" />
+    <meta property="og:url" content="https://realjohndoe.github.io/time-lines/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f8f6f0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1c1a16" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <script type="module" crossorigin src="./assets/index-CQAzt0cT.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-qniIW8-p.css">
+  </head>
+  <body class="bg-paper text-ink w-screen h-screen flex flex-col">
+    <div class="flex flex-col-reverse md:flex-row w-full h-full">
+      <!-- Sidebar: lower half of the screen on mobile, left sidebar on md+ screens -->
+      <div
+        class="bg-panel flex flex-col gap-2 max-md:h-[52dvh] max-md:shrink-0 rounded-t-xl pt-2 pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] md:rounded-sm md:shadow-sm md:pt-[max(1rem,env(safe-area-inset-top))] md:pr-4 md:pb-[max(1rem,env(safe-area-inset-bottom))] md:pl-[max(1rem,env(safe-area-inset-left))] md:w-[30rem] md:min-w-80 md:h-full"
+      >
+        <div class="flex items-center gap-1 shrink-0">
+          <div role="tablist" aria-label="Edit as" class="flex flex-1 gap-4 border-b border-line">
+            <button role="tab" id="tab-topics" data-tab="topics" aria-selected="true" aria-controls="editor" class="h-10 text-sm font-medium text-muted border-b-2 border-transparent aria-selected:text-ink aria-selected:border-ink">Topics</button>
+            <button role="tab" id="tab-yaml" data-tab="yaml" tabindex="-1" aria-selected="false" aria-controls="yaml-view" class="h-10 px-1 text-sm font-medium text-muted border-b-2 border-transparent aria-selected:text-ink aria-selected:border-ink">YAML</button>
+          </div>
+          <button id="undo" aria-label="Undo" title="Undo" disabled class="w-10 h-10 rounded-sm inline-flex items-center justify-center hover:bg-paper disabled:opacity-35"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+          <button id="redo" aria-label="Redo" title="Redo" disabled class="w-10 h-10 rounded-sm inline-flex items-center justify-center hover:bg-paper disabled:opacity-35"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+        </div>
+        <div id="editor" role="tabpanel" aria-labelledby="tab-topics" class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-3 px-2 -mx-2 py-1"></div>
+        <div id="yaml-view" role="tabpanel" aria-labelledby="tab-yaml" class="flex-1 min-h-0 flex flex-col gap-2" hidden>
+          <textarea
+            id="yaml-input"
+            aria-label="Timeline as YAML"
+            class="border border-line rounded-sm font-mono p-2 w-full resize-none flex-1 min-h-0 dark:placeholder:text-muted"
+            rows="6"
+            placeholder="Paste your YAML here..."
+          ></textarea>
+          <ul
+            id="topic-problems"
+            role="status"
+            class="shrink-0 text-error text-sm max-h-32 overflow-y-auto empty:hidden"
+          ></ul>
+          <button
+            id="render-btn"
+            class="bg-blue-600 text-white px-4 py-2 rounded-sm hover:bg-blue-700 w-full"
+          >
+            Render Timeline
+          </button>
+        </div>
+        <footer class="text-xs text-center text-muted">
+          by <a class="underline" href="https://realjohndoe.github.io/">Johannes Döllinger</a>
+          · <a class="underline" href="https://github.com/realJohnDoe/time-lines">Source</a>
+        </footer>
+      </div>
+      <div class="flex-1 relative py-2 mt-[env(safe-area-inset-top)] mr-[max(1rem,env(safe-area-inset-right))] ml-[max(1rem,env(safe-area-inset-left))] md:ml-4 md:mb-[env(safe-area-inset-bottom)] min-w-0 min-h-0">
+        <div
+          id="timeline-wrapper"
+          class="h-full w-full overflow-auto scroll-py-9 [scrollbar-gutter:stable]"
+        >
+          <div id="timeline" class="relative h-full w-max min-w-full"></div>
+        </div>
+        <div
+          id="sort-controls"
+          role="group"
+          aria-label="Sort rows by"
+          class="absolute z-20 top-11 right-0 flex rounded-sm bg-panel shadow-xs text-sm [&[hidden]]:hidden"
+          hidden
+        >
+          <button
+            data-sort="connections"
+            aria-pressed="true"
+            class="h-10 px-3 rounded-l-sm text-soft aria-pressed:bg-control aria-pressed:text-white"
+          >
+            Connections
+          </button>
+          <button
+            data-sort="gravity"
+            aria-pressed="false"
+            class="h-10 px-3 rounded-r-sm text-soft aria-pressed:bg-control aria-pressed:text-white"
+          >
+            Gravity
+          </button>
+        </div>
+        <div
+          id="zoom-controls"
+          class="absolute z-20 flex flex-row gap-2 bottom-8 right-0"
+        >
+          <button
+            id="zoom-in"
+            class="w-10 h-10 flex items-center justify-center bg-control hover:bg-control-hover text-white text-2xl font-bold leading-none font-mono rounded-sm shadow-xs transition"
+            title="Zoom in (increase horizontal scale)"
+          >
+            +
+          </button>
+          <button
+            id="zoom-out"
+            class="w-10 h-10 flex items-center justify-center bg-control hover:bg-control-hover text-white text-2xl font-bold leading-none font-mono rounded-sm shadow-xs transition"
+            title="Zoom out (decrease horizontal scale)"
+          >
+            –
+          </button>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
