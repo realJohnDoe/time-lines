@@ -8,6 +8,7 @@
   --color-soft: light-dark(var(--color-gray-700), #d8d2c3);
   --color-muted: light-dark(var(--color-gray-500), #a9a291);
   --color-line: light-dark(var(--color-gray-200), #454036);
+  --color-field: light-dark(#8b8677, #7d7666);
   --color-grid: light-dark(#e9e5da, #322e27);
   --color-axis: light-dark(#77715f, #a39c88);
   --color-link: light-dark(#57534e, #d6d3d1);
@@ -25,4 +26,23 @@
     outline: 2px solid var(--color-ink);
     outline-offset: 2px;
   }
+}
+
+/* The bar open in the panel. */
+.bar[aria-pressed="true"] {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+/* A wider target for very short bars. Their neighbours lie on top of it. */
+.bar-short {
+  z-index: 9;
+}
+.bar-short::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  width: 28px;
+  translate: -50% 0;
 }
