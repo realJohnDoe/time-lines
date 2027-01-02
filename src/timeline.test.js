@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { load } from "js-yaml";
+import { parse } from "yaml";
 import { parseDate, formatDate, assignLevels, isToday, validateTopics, padSpan, parseLinks } from "./timeline.js";
 import { linkPath } from "./shapes.js";
 
@@ -66,7 +66,7 @@ test("assignLevels orders rows top-down and each row chronologically", () => {
 test("validateTopics keeps valid topics and reports the rest", (t) => {
   t.mock.method(console, "warn", () => {});
   const now = new Date(2024, 5, 1);
-  const { topics, problems } = validateTopics(
+  const { topics, problems, skipped } = validateTopics(
     [
       { name: "ok", start: 2000 },
       { name: "typo", start: "soon", end: 2010 },
@@ -83,6 +83,8 @@ test("validateTopics keeps valid topics and reports the rest", (t) => {
   assert.match(problems[1], /unsupported end "later"/);
   assert.match(problems[2], /end is before start/);
   assert.match(problems[3], /#5.*missing name/);
+  assert.equal(topics[0].index, 0);
+  assert.deepEqual(skipped.map((s) => s.index), [1, 2, 3, 4]);
 });
 
 test("padSpan widens a zero span to a year", () => {
@@ -91,8 +93,8 @@ test("padSpan widens a zero span to a year", () => {
   assert.equal(padSpan(d, new Date(2030, 0, 1)).getFullYear(), 2030);
 });
 
-test("public/example.yml parses through js-yaml with no invalid topics", () => {
-  const data = load(readFileSync(new URL("../public/example.yml", import.meta.url), "utf8"));
+test("public/example.yml parses with no invalid topics", () => {
+  const data = parse(readFileSync(new URL("../public/example.yml", import.meta.url), "utf8"));
   const { topics, problems } = validateTopics(data.topics);
   assert.equal(topics.length, 9);
   assert.deepEqual(problems, []);
@@ -102,7 +104,7 @@ test("public/example.yml parses through js-yaml with no invalid topics", () => {
 });
 
 test("parseLinks accepts a file without links", () => {
-  assert.deepEqual(parseLinks(undefined, []), { links: [], problems: [] });
+  assert.deepEqual(parseLinks(undefined, []), { links: [], problems: [], skipped: [] });
 });
 
 test("parseLinks orders each pair by start and reports bad entries", () => {

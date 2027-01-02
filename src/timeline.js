@@ -24,7 +24,7 @@ export function parseDate(val) {
       /^\d{1,2}$/.test(parts[1]) &&
       /^\d{1,2}$/.test(parts[2])
     ) {
-      // Full date in YAML, e.g. 2023-08-01. js-yaml 5 loads it as a string
+      // Full date in YAML, e.g. 2023-08-01. the yaml package loads it as a string
       // (YAML 1.2 core schema), so build a local date rather than UTC.
       return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
     }
@@ -41,13 +41,15 @@ export function formatDate(date) {
   return m === 1 ? `${y}` : `${y}-${String(m).padStart(2, "0")}`;
 }
 // Read the optional top-level `links` list: pairs of topic names. Returns each
-// usable pair as two topic objects, the earlier-starting one first.
+// usable pair as two topic objects, the earlier-starting one first. `skipped`
+// holds the position and reason of each unusable one.
 export function parseLinks(raw, topics) {
   const links = [];
   const problems = [];
-  if (raw == null) return { links, problems };
+  const skipped = [];
+  if (raw == null) return { links, problems, skipped };
   if (!Array.isArray(raw))
-    return { links, problems: ["Links: not a list, ignored."] };
+    return { links, problems: ["Links: not a list, ignored."], skipped };
   const byName = new Map();
   for (const t of topics) {
     const name = String(t.name);
@@ -55,7 +57,10 @@ export function parseLinks(raw, topics) {
   }
   const seen = new Map();
   raw.forEach((pair, i) => {
-    const skip = (why) => problems.push(`Link #${i + 1}: ${why}, skipped.`);
+    const skip = (why) => {
+      skipped.push({ index: i, why });
+      problems.push(`Link #${i + 1}: ${why}, skipped.`);
+    };
     if (!Array.isArray(pair) || pair.length !== 2)
       return skip("not a pair of names");
     const [first, second] = pair.map((n) => byName.get(String(n)) ?? []);
@@ -75,7 +80,7 @@ export function parseLinks(raw, topics) {
     seen.set(a, (seen.get(a) ?? new Set()).add(b));
     links.push([a, b]);
   });
-  return { links, problems };
+  return { links, problems, skipped };
 }
 
 // Groups of topics joined by links, each in start order. Unlinked topics are
@@ -280,17 +285,20 @@ const present = (v) => v != null && v !== "";
 
 // Parse raw YAML topics into drawable ones plus a list of human-readable
 // problems for the rest. An absent `end` means "now"; only present-but-
-// unparsable values are reported.
+// unparsable values are reported. Every topic keeps its position in `raw` as
+// `index`; `skipped` holds the position and reason of each undrawable one.
 export function validateTopics(raw, now = new Date()) {
   const topics = [];
   const problems = [];
+  const skipped = [];
   raw.forEach((t, i) => {
     const label = present(t?.name) ? `"${t.name}"` : `#${i + 1}`;
     const issues = [];
-    if (t === null || typeof t !== "object") {
-      problems.push(`Topic ${label}: not a mapping, skipped.`);
-      return;
-    }
+    const skip = (why) => {
+      skipped.push({ index: i, why });
+      problems.push(`Topic ${label}: ${why}, skipped.`);
+    };
+    if (t === null || typeof t !== "object") return skip("not a mapping");
     if (!present(t.name)) issues.push("missing name");
     const startDate = parseDate(t.start);
     if (!present(t.start)) issues.push("missing start");
@@ -299,10 +307,10 @@ export function validateTopics(raw, now = new Date()) {
     if (!endDate) issues.push(`unsupported end ${JSON.stringify(t.end)}`);
     if (startDate && endDate && endDate < startDate)
       issues.push("end is before start");
-    if (issues.length) problems.push(`Topic ${label}: ${issues.join(", ")}, skipped.`);
-    else topics.push({ ...t, startDate, endDate });
+    if (issues.length) skip(issues.join(", "));
+    else topics.push({ ...t, index: i, startDate, endDate });
   });
-  return { topics, problems };
+  return { topics, problems, skipped };
 }
 
 // Widen a zero-length span to one year so positions never divide by zero.

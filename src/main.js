@@ -1,4 +1,4 @@
-import { load } from "js-yaml";
+import { parse } from "yaml";
 import "./style.css";
 import { validateTopics, parseLinks, linkedGroups, padSpan, formatDate, assignLevels, isToday } from "./timeline.js";
 import { barPath, linkPath } from "./shapes.js";
@@ -240,11 +240,11 @@ function render() {
   const yamlText = document.getElementById("yaml-input").value;
   let data;
   try {
-    data = load(yamlText);
+    data = parse(yamlText);
   } catch (e) {
     document.getElementById(
       "timeline"
-    ).innerHTML = `<div class="text-error">YAML Parse Error: ${escapeHtml(e.message)}</div>`;
+    ).innerHTML = `<div class="text-error">YAML Parse Error: ${escapeHtml(e.message.split("\n")[0])}</div>`;
     return;
   }
   if (!data || !Array.isArray(data.topics)) {
